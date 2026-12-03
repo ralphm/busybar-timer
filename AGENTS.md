@@ -362,7 +362,9 @@ Output/reference skills:
 - Uninstall: `pnpm app:uninstall --addr <host>`
 - Regenerate the hourglass frames: `python3 tools/make-icon.py`
 - Rebuild the pouring animation: `python3 tools/make-animation.py --firmware <busybar-firmware checkout>` (needs Pillow and colorlog)
-- Refresh the docs captures: `python3 tools/make-screenshots.py --addr <host>` (the app must be running on its ready screen)
+- Refresh the docs captures (the tool quits and relaunches the app, so it need not be running): `python3 tools/make-screenshots.py --addr <host>`
+- Also emit the Apps Catalog front shots (raw 72×16 into `screenshots/`): `python3 tools/make-screenshots.py --addr <host> --catalog screenshots`
+- Check a catalog `manifest.yml` against the published requirements: `python3 tools/check-catalog-manifest.py <manifest.yml>` (needs PyYAML)
 
 The device is reachable at its USB address by default; over Wi-Fi pass
 `--addr` to the `busy-cli app` commands.

@@ -66,14 +66,38 @@ Do not use this skill for:
   canvas clearing the app's frame between the press and the release, for one —
   cannot be reproduced through the API; it must be checked by hand on the bar.
   API runs cover the state machine, not the timing.
-- **The bar pops its own screens over a running app** (meeting reminders, for
-  one), which corrupts captures taken on the assumption that the app is
-  visible. Detect them as frames containing saturated blue or green (this app
-  only ever draws white, warm greys, ambers and red) and retry.
-  `tools/make-screenshots.py` brokers all of it for the docs: it reads the
-  stored duration before driving the encoder, walks the five states, guards
-  every capture, undoes the red/blue swap, renders each pixel as a round lamp
-  and writes the state images plus the countdown GIF.
+- **A running app is not necessarily YOURS — verify identity before trusting a
+  capture.** The bar runs other JS apps (built-in `app.busy.weather`,
+  `app.busy.clock`) that also draw white text and a bright left icon, so the
+  old colour-only guard ("saturated blue/green means it is a system screen") is
+  NOT sufficient: a capture pass once recorded the Weather app ("+8°C") as if it
+  were the timer. `tools/make-screenshots.py` now (1) `POST /api/apps/quit` then
+  `POST /api/apps/launch?app_id=net.ralphm.timer` before each drive, because a
+  back press exits the app and the launcher shows another JS app, and (2) accepts
+  a frame only when its left icon region matches one of `src/images/hourglass*.png`
+  (mean per-channel distance ≈ 0 for this app; ≈ 32 for Clock, ≈ 45 for Weather)
+  AND carries the warm sand AND has no saturated blue/green. `/api/apps/running`
+  would be cleaner but is not in firmware 1.5.1 (it is `dev`-only).
+- **The bar also pops its own screens over a running app** (meeting reminders,
+  for one). A single transient frame during the finish's auto-return is normal,
+  so the capture tolerates a minority of rejected frames and only fails when most
+  of the window is another app.
+  `tools/make-screenshots.py` reads the stored duration before driving the
+  encoder, walks the states (the `DONE` finish flash lasts only `FINISH_MS` ≈ 3 s,
+  so it is caught on its own timed run), undoes the red/blue swap, renders each
+  pixel as a round lamp for the docs, and with `--catalog <dir>` also writes the
+  raw 72×16 PNGs the Apps Catalog requires. Refresh command:
+  `python3 tools/make-screenshots.py --addr <host> --catalog screenshots`.
+- **The catalog requires an offline run, and disconnecting Wi-Fi is not
+  reversible over the API.** The Apps Catalog runs the app with the bar off the
+  internet and it must not crash. This app only ever fetches the compiled-in
+  device address (USB), so it is offline-safe by construction; to prove it,
+  `POST /api/wifi/disconnect`, launch and walk a countdown over USB, then check
+  `/api/wifi/status`. **Reconnect only from the bar's screen (Settings →
+  Network → the saved network):** `POST /api/wifi/connect` needs the SSID and
+  password in the body, the device does not auto-rejoin after an API disconnect,
+  and there is no HTTP reboot endpoint. Do not read, store, or ask for the Wi-Fi
+  password; leave reconnect to the user on-device.
 - Flashing a dev firmware onto a bar needs BOTH processors in step: the U5
   (main) and the Si917 (wireless/radio). The intercom handshake exchanges a
   git-hash-derived control string, so a U5-only flash against an older Si917

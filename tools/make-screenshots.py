@@ -7,12 +7,16 @@ the panel. This tool drives the app over the bar's own input API, captures the
 states, undoes the colour swap, and renders every pixel as a round lamp — the
 way the panel actually looks.
 
-    python3 tools/make-screenshots.py --addr <host> [--out docs]
+    python3 tools/make-screenshots.py --addr <host> [--out docs] [--catalog screenshots]
 
 The app must be installed and running, sitting on its ready screen. The tool
 sets the duration to 25 s through the encoder for the long states and restores
 5 s at the end. Output: the five state images, a state stack, and a countdown
 GIF (one full 5 s run, warning and finish included).
+
+With --catalog DIR it also writes the Apps Catalog front-screen shots: the raw,
+colour-corrected framebuffer at exactly 72x16 px (no lamp rendering), which is
+the size the catalog requires. The first file is the app card cover.
 """
 
 import argparse
@@ -25,6 +29,16 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 STATE_NAMES = ["ready", "running", "paused", "warning", "finished"]
+
+# Raw 72x16 framebuffer shots for the Apps Catalog, in card order: the running
+# countdown is the cover, then the red warning, the sideways-hourglass pause,
+# and the finish. These are real panel pixels, not the lamp renderings.
+CATALOG_FRONT = [
+    ("running", "front-1.png"),
+    ("warning", "front-2.png"),
+    ("paused", "front-3.png"),
+    ("finished", "front-4.png"),
+]
 
 # Lamp rendering: each framebuffer pixel becomes a circle with a gap, drawn at
 # a supersampled size and scaled down, which is what makes the edges smooth.
@@ -50,14 +64,38 @@ def render_lamps(img, scale):
     return big.resize((img.width * scale, img.height * scale), Image.LANCZOS)
 
 
+APP_ID = "net.ralphm.timer"
+
+# The bar's front display and this app's own hourglass frames, used to prove a
+# captured frame really is this app: Weather and the built-in Clock are also JS
+# apps that draw white text, so colour heuristics alone cannot tell them apart.
+IMAGES_DIR = Path(__file__).resolve().parent.parent / "src" / "images"
+ICON_COLS = 9
+
+
 class Bar:
-    def __init__(self, addr):
+    def __init__(self, addr, app_id=APP_ID):
         self.base = f"http://{addr}"
+        self.app_id = app_id
 
     def press(self, key, wait=0.0):
         urllib.request.urlopen(f"{self.base}/api/input?key={key}", data=b"", timeout=5).read()
         if wait:
             time.sleep(wait)
+
+    def get(self, path):
+        return urllib.request.urlopen(f"{self.base}{path}", timeout=5).read()
+
+    def post(self, path):
+        return urllib.request.urlopen(urllib.request.Request(
+            f"{self.base}{path}", data=b""), timeout=5).read()
+
+    def launch(self):
+        """Quit whatever JS app is up, then start this app, so the frame we
+        capture is ours and not the built-in Weather/Clock the launcher shows."""
+        self.post("/api/apps/quit")
+        time.sleep(0.3)
+        self.post(f"/api/apps/launch?app_id={self.app_id}")
 
     def screen(self):
         """The front display as logical pixels, colour order corrected.
@@ -86,17 +124,64 @@ def white_ink(img):
     return sum(1 for y in range(16) for x in range(20, 72) if min(px[x, y]) > 120)
 
 
-def ours(img):
-    """True when the screen is this app's.
+def _hourglass_refs():
+    """The app's own hourglass frames, first ICON_COLS columns, loaded once."""
+    refs = []
+    for path in sorted(IMAGES_DIR.glob("hourglass*.png")):
+        im = Image.open(path).convert("RGB")
+        refs.append(im.crop((0, 0, ICON_COLS, 16)))
+    return refs
 
-    The bar pops its own screens over running apps (meeting reminders, for
-    one), and those use saturated blues and greens; this app only ever draws
-    white, warm greys, ambers and red. The app's own drawing also always has
-    the hourglass at the left edge, which the launcher's screens (its
-    Loading screen included) do not.
+
+_REF_CACHE = None
+
+
+def icon_match(img):
+    """Smallest mean per-channel distance between the captured icon region and
+    any of the app's hourglass frames. Near zero means it really is this app."""
+    global _REF_CACHE
+    if _REF_CACHE is None:
+        _REF_CACHE = _hourglass_refs()
+    rp = img.load()
+    best = 1e9
+    for ref in _REF_CACHE:
+        cp = ref.load()
+        d = 0
+        for y in range(16):
+            for x in range(ICON_COLS):
+                a = rp[x, y]
+                b = cp[x, y]
+                d += abs(a[0] - b[0]) + abs(a[1] - b[1]) + abs(a[2] - b[2])
+        d /= 16 * ICON_COLS * 3
+        if d < best:
+            best = d
+    return best
+
+
+def warm_ink(img):
+    """Lit pixels with the hourglass sand's warm cast (red over blue). Weather's
+    clock face and the built-in apps are white/blue; only this app's icon is
+    this orange."""
+    px = img.load()
+    return sum(1 for y in range(16) for x in range(ICON_COLS)
+               if px[x, y][0] > 120 and px[x, y][0] > px[x, y][2] + 50)
+
+
+# Calibrated on the bar: this app matches a frame at ~0, the built-in Clock at
+# ~32, Weather higher. Anything under this is the hourglass, i.e. this app.
+ICON_MATCH_MAX = 14.0
+
+
+def ours(img):
+    """True only when the screen is definitively this app.
+
+    The bar runs other JS apps (built-in Weather and Clock) that also draw
+    white text and a bright left icon, so the earlier colour-only heuristic
+    accepted them. This requires a close match to one of the app's own
+    hourglass frames and its warm sand, and still rejects the saturated
+    blue/green of the launcher's popups.
     """
     px = img.load()
-    icon_ink = 0
     for y in range(16):
         for x in range(72):
             r, g, b = px[x, y]
@@ -104,20 +189,28 @@ def ours(img):
                 return False
             if g > 120 and g > r + 40 and g > b + 40:
                 return False
-            if x <= 14 and (r * 299 + g * 587 + b * 114) // 1000 > 20:
-                icon_ink += 1
-    return icon_ink >= 10
+    if warm_ink(img) < 4:
+        return False
+    return icon_match(img) <= ICON_MATCH_MAX
 
 
 def our_screen(bar, timeout=15.0):
-    """Waits for this app to be the visible screen, then returns its frame."""
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        img = bar.screen()
-        if ours(img):
-            return img
-        time.sleep(0.4)
-    raise RuntimeError("the bar is showing something else; is the timer app running?")
+    """Waits for this app to be the visible screen, then returns its frame.
+
+    Relaunches the app once if it is not up: a previous back press exits it and
+    the launcher shows another JS app, so waiting alone could time out.
+    """
+    for attempt in (0, 1):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            img = bar.screen()
+            if ours(img):
+                return img
+            time.sleep(0.4)
+        if attempt == 0:
+            bar.launch()
+    raise RuntimeError(
+        f"{bar.app_id} is not the visible screen after relaunch; is it installed?")
 
 
 def best_of(bar, n, score, gap=0.09):
@@ -152,12 +245,13 @@ def set_duration(bar, seconds, step=5):
     time.sleep(0.4)
 
 
-def capture_states(bar, scale):
+def capture_states(bar, scale, catalog_out=None):
     """Captures the five states so they read as one countdown: the ready
     screen shows the run's full duration, then the run is caught mid-way, at
     the pause, at the red warning, and at the finish."""
     images = {}
 
+    bar.launch()
     set_duration(bar, 25)
     images["ready"] = our_screen(bar)      # the start value of the run below
 
@@ -169,7 +263,7 @@ def capture_states(bar, scale):
     bar.press("start", 0.7)
     images["paused"] = our_screen(bar)
 
-    bar.press("start")                     # resume into the red warning
+    bar.press("start")                     # resume into the red last-seconds flash
     deadline = time.time() + 30
     while time.time() < deadline:
         img = bar.screen()
@@ -177,12 +271,25 @@ def capture_states(bar, scale):
             break
         time.sleep(0.25)
     images["warning"] = best_of(bar, 8, red_ink)
+    bar.press("back", 0.8)
 
-    time.sleep(4.6)                        # past zero into the finish flash
-    images["finished"] = best_of(bar, 9, red_ink, gap=0.12)
-
+    # The finished state only flashes "DONE" for FINISH_MS (~3 s), so catch it
+    # on its own short run: zero lands ~10 s in and the flash fills 10–13 s.
+    bar.launch()
+    set_duration(bar, 10)
+    our_screen(bar)                        # wait for ready before starting,
+    bar.press("start")                     # or a fast launch swallows the press
+    time.sleep(10.9)                       # into the DONE flash window
+    images["finished"] = best_of(bar, 10, red_ink, gap=0.1)
     bar.press("back", 0.8)
     set_duration(bar, 5)
+
+    if catalog_out is not None:
+        catalog_out.mkdir(parents=True, exist_ok=True)
+        for state, fname in CATALOG_FRONT:
+            path = catalog_out / fname
+            images[state].save(path)
+            print(f"wrote {path} ({images[state].width}x{images[state].height})")
 
     rendered = {name: render_lamps(images[name], scale) for name in STATE_NAMES}
 
@@ -206,6 +313,7 @@ def capture_countdown(bar, scale):
     steady 20 fps for playback, so the GIF runs in real time whatever the
     capture rate happened to be.
     """
+    bar.launch()
     set_duration(bar, 10)
     frames = []
     times = []
@@ -220,10 +328,11 @@ def capture_countdown(bar, scale):
         else:
             skipped += 1
     set_duration(bar, 5)
-    if skipped:
-        raise RuntimeError(f"{skipped} captured frames showed another app; re-run")
-    if len(frames) < 60:
-        raise RuntimeError(f"only {len(frames)} frames captured; re-run")
+    # A stray frame is fine (a status-light flash, the auto-return to ready);
+    # only bail when most of the window was some other app, which would mean
+    # the run never really happened on this app.
+    if skipped > len(frames) * 0.2 or len(frames) < 60:
+        raise RuntimeError(f"{skipped} of {skipped + len(frames)} frames showed another app; re-run")
 
     dt = (times[-1] - times[0]) / (len(frames) - 1)
     step = max(1, round(0.05 / dt))
@@ -237,13 +346,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--addr", required=True, help="the bar's address")
     parser.add_argument("--out", default="docs", type=Path, help="output directory")
+    parser.add_argument("--catalog", type=Path, default=None,
+                        help="also write catalog front screenshots (raw 72x16) here")
     parser.add_argument("--scale", default=10, type=int, help="pixels per lamp")
     args = parser.parse_args()
 
     args.out.mkdir(parents=True, exist_ok=True)
     bar = Bar(args.addr)
 
-    rendered = capture_states(bar, args.scale)
+    rendered = capture_states(bar, args.scale, catalog_out=args.catalog)
     for name, img in rendered.items():
         img.save(args.out / f"{name}.png")
         print(f"wrote {args.out / (name + '.png')}")

@@ -15,7 +15,7 @@ that a passing type check is never confused with working software.
 Use this skill when:
 
 - finishing any change, before saying it is done;
-- packaging (`build/tgz`) or installing the app on a BUSY Bar;
+- packaging (the `dist/<app-id>.tgz`) or installing the app on a BUSY Bar;
 - planning a live test on hardware.
 
 Do not use this skill for:
@@ -30,8 +30,9 @@ Do not use this skill for:
 - Canonical commands (also in `AGENTS.md`):
   - `pnpm typecheck` — TypeScript only; catches type drift in settings,
     display elements, and API payload shapes.
-  - `pnpm build` — produces the package folder.
-  - `pnpm build --tgz` — also packs `dist/<app-id>.tgz`.
+  - `pnpm build` — emits `dist/<app-id>.tgz` (default), ready for `app install`.
+  - `pnpm build --emit both` (or `--emit dir`) — also leaves the `<id>/` folder;
+    the old `--tgz` flag was removed in `@busy-app/cli` 0.6.0.
   - `pnpm app:install --addr <host>` — stages and installs the package
     (omit `--addr` over USB).
   - `pnpm app:run --addr <host>`, `pnpm app:stop --addr <host>`,
@@ -66,14 +67,49 @@ Do not use this skill for:
   canvas clearing the app's frame between the press and the release, for one —
   cannot be reproduced through the API; it must be checked by hand on the bar.
   API runs cover the state machine, not the timing.
-- **The bar pops its own screens over a running app** (meeting reminders, for
-  one), which corrupts captures taken on the assumption that the app is
-  visible. Detect them as frames containing saturated blue or green (this app
-  only ever draws white, warm greys, ambers and red) and retry.
-  `tools/make-screenshots.py` brokers all of it for the docs: it reads the
-  stored duration before driving the encoder, walks the five states, guards
-  every capture, undoes the red/blue swap, renders each pixel as a round lamp
-  and writes the state images plus the countdown GIF.
+- **A running app is not necessarily YOURS — verify identity before trusting a
+  capture.** The bar runs other JS apps (built-in `app.busy.weather`,
+  `app.busy.clock`) that also draw white text and a bright left icon, so the
+  old colour-only guard ("saturated blue/green means it is a system screen") is
+  NOT sufficient: a capture pass once recorded the Weather app ("+8°C") as if it
+  were the timer. `tools/make-screenshots.py` now (1) `POST /api/apps/quit` then
+  `POST /api/apps/launch?app_id=net.ralphm.timer` before each drive, because a
+  back press exits the app and the launcher shows another JS app, and (2) accepts
+  a frame only when its left icon region matches one of `src/images/hourglass*.png`
+  (mean per-channel distance ≈ 0 for this app; ≈ 32 for Clock, ≈ 45 for Weather)
+  AND carries the warm sand AND has no saturated blue/green. `/api/apps/running`
+  would be cleaner but is not in firmware 1.5.1 (it is `dev`-only).
+- **The bar also pops its own screens over a running app** (meeting reminders,
+  for one). A single transient frame during the finish's auto-return is normal,
+  so the capture tolerates a minority of rejected frames and only fails when most
+  of the window is another app.
+  `tools/make-screenshots.py` reads the stored duration before driving the
+  encoder, walks the states (the `DONE` finish flash lasts only `FINISH_MS` ≈ 3 s,
+  so it is caught on its own timed run), undoes the red/blue swap, renders each
+  pixel as a round lamp for the docs, and with `--catalog <dir>` also writes the
+  raw 72×16 PNGs the Apps Catalog requires. Refresh command:
+  `python3 tools/make-screenshots.py --addr <host> --catalog screenshots`.
+- **After `launch()`, wait for `our_screen()` before pressing a key, and verify
+  the GIF by content, not its frame count.** A drive that presses `start`
+  immediately after launching lands during the app's load transition and is
+  silently swallowed, so the whole "countdown" is a frozen ready screen that
+  still passes the `ours()` and frame-count guards (every frame is legitimately
+  the app). `capture_countdown` therefore calls `our_screen(bar)` before the
+  start press, and a content guard raises when no captured frame carries the
+  final-seconds red (`red_ink > 8`). When checking a generated GIF, decode its
+  frames and assert it animates and contains red — do not trust a printed frame
+  count, and do not trust `ImageSequence` without a seek-based re-decode.
+- **Ask the user before disconnecting the bar's Wi-Fi — it does not recover on
+  its own.** The Apps Catalog requires an offline run (the app must not crash
+  with the bar off the internet). This app only ever fetches the compiled-in
+  device address (USB), so it is offline-safe by construction; the risk is
+  recovery, not the test. `POST /api/wifi/disconnect` puts the bar offline and
+  **the device does not auto-rejoin**: `POST /api/wifi/connect` needs the SSID
+  and password in the body, and there is no HTTP reboot endpoint. So (1) get the
+  user's go-ahead before disconnecting, (2) drive the countdown over USB and
+  check `/api/wifi/status`, and (3) leave reconnect to the user from the bar's
+  screen (Settings → Network → the saved network). Never read, store, or ask for
+  the Wi-Fi password.
 - Flashing a dev firmware onto a bar needs BOTH processors in step: the U5
   (main) and the Si917 (wireless/radio). The intercom handshake exchanges a
   git-hash-derived control string, so a U5-only flash against an older Si917
@@ -130,7 +166,7 @@ Do not use this skill for:
 ## Workflow Checklist
 
 1. `pnpm typecheck`.
-2. `pnpm build` (add `--tgz` when preparing an install).
+2. `pnpm build` (emits the `.tgz` by default; `app:install` builds and stages it itself, so this step is only to check the build).
 3. Install: `pnpm app:install --addr <host>` (omit `--addr` over USB).
 4. Launch: `pnpm app:run --addr <host>`.
 5. Walk the live checklist below for the affected behavior.

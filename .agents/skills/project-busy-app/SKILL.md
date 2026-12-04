@@ -313,8 +313,9 @@ Do not use this skill for:
   `busy-app/busybar-firmware @ d3869762c768`, `REUSE.toml`.
 - This repository is MIT with one recorded exception: `src/sounds/*.snd` are
   CC-BY-SA-4.0, taken from the firmware. Any further third-party asset must
-  record its license the same way: an entry in the root `ATTRIBUTION.md`, the
-  full text in `LICENSES/`, and a line in `LICENSE`. Keep such notes OUT of
+  record its license the same way: an entry in the root `ATTRIBUTION.md` and the
+  full text in `LICENSES/` — never as a note in `LICENSE`, which the Apps Catalog
+  needs to recognise as unmodified standard MIT text. Keep such notes OUT of
   `src/` — the build copies anything non-source under `src/` into the app
   package.
 

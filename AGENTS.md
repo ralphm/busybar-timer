@@ -353,8 +353,8 @@ Output/reference skills:
 ### Project-specific commands
 
 - Type check: `pnpm typecheck`
-- Build: `pnpm build`
-- Package: `pnpm build --tgz` (writes `dist/<app-id>.tgz`)
+- Build: `pnpm build` (emits `dist/<app-id>.tgz` by default, ready to install)
+- Keep the unpacked folder too: `pnpm build --emit both` (or `--emit dir`; the old `--tgz` flag was removed in `@busy-app/cli` 0.6.0)
 - Install on device: `pnpm app:install --addr <host>` (omit `--addr` over USB)
 - Point the app at a device: `pnpm build --addr <host>` (compiled in; `localhost` by default)
 - Run: `pnpm app:run --addr <host>`
@@ -362,7 +362,9 @@ Output/reference skills:
 - Uninstall: `pnpm app:uninstall --addr <host>`
 - Regenerate the hourglass frames: `python3 tools/make-icon.py`
 - Rebuild the pouring animation: `python3 tools/make-animation.py --firmware <busybar-firmware checkout>` (needs Pillow and colorlog)
-- Refresh the docs captures: `python3 tools/make-screenshots.py --addr <host>` (the app must be running on its ready screen)
+- Refresh the docs captures (the tool quits and relaunches the app, so it need not be running): `python3 tools/make-screenshots.py --addr <host>`
+- Also emit the Apps Catalog front shots (raw 72×16 into `screenshots/`): `python3 tools/make-screenshots.py --addr <host> --catalog screenshots`
+- Check a catalog `manifest.yml` against the published requirements: `python3 tools/check-catalog-manifest.py <manifest.yml>` (needs PyYAML)
 
 The device is reachable at its USB address by default; over Wi-Fi pass
 `--addr` to the `busy-cli app` commands.
@@ -372,9 +374,11 @@ The device is reachable at its USB address by default; over Wi-Fi pass
 - The app runs on-device in the BUSY Bar JavaScript runner; there is no phone or
   server component.
 - The repository is MIT-licensed, with one recorded exception: the two sound
-  files in `src/sounds/` are CC-BY-SA-4.0 (see `ATTRIBUTION.md`, `LICENSES/`,
-  and `LICENSE`). Do not add further third-party assets without recording
-  their license the same way.
+  files in `src/sounds/` are CC-BY-SA-4.0 (see `ATTRIBUTION.md` and `LICENSES/`).
+  `LICENSE` is kept as the unmodified standard MIT text (the Apps Catalog
+  recognises only standard license text; an appended note reads as a modified
+  license). Do not add further third-party assets without recording their
+  license the same way — in `ATTRIBUTION.md` and `LICENSES/`, never in `LICENSE`.
 - App id is the reverse-DNS name `net.ralphm.timer`; the manifest `author`
   field carries the user's real name by explicit request (see SOW-0001).
 - Markdown in this repository is written with long lines: one line per paragraph or list item, with no hard wrapping (editors soft-wrap); code blocks, tables and headings keep their own line structure.

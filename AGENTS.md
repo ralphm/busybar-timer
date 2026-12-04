@@ -353,8 +353,8 @@ Output/reference skills:
 ### Project-specific commands
 
 - Type check: `pnpm typecheck`
-- Build: `pnpm build`
-- Package: `pnpm build --tgz` (writes `dist/<app-id>.tgz`)
+- Build: `pnpm build` (emits `dist/<app-id>.tgz` by default, ready to install)
+- Keep the unpacked folder too: `pnpm build --emit both` (or `--emit dir`; the old `--tgz` flag was removed in `@busy-app/cli` 0.6.0)
 - Install on device: `pnpm app:install --addr <host>` (omit `--addr` over USB)
 - Point the app at a device: `pnpm build --addr <host>` (compiled in; `localhost` by default)
 - Run: `pnpm app:run --addr <host>`

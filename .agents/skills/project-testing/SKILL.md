@@ -15,7 +15,7 @@ that a passing type check is never confused with working software.
 Use this skill when:
 
 - finishing any change, before saying it is done;
-- packaging (`build/tgz`) or installing the app on a BUSY Bar;
+- packaging (the `dist/<app-id>.tgz`) or installing the app on a BUSY Bar;
 - planning a live test on hardware.
 
 Do not use this skill for:
@@ -30,8 +30,9 @@ Do not use this skill for:
 - Canonical commands (also in `AGENTS.md`):
   - `pnpm typecheck` — TypeScript only; catches type drift in settings,
     display elements, and API payload shapes.
-  - `pnpm build` — produces the package folder.
-  - `pnpm build --tgz` — also packs `dist/<app-id>.tgz`.
+  - `pnpm build` — emits `dist/<app-id>.tgz` (default), ready for `app install`.
+  - `pnpm build --emit both` (or `--emit dir`) — also leaves the `<id>/` folder;
+    the old `--tgz` flag was removed in `@busy-app/cli` 0.6.0.
   - `pnpm app:install --addr <host>` — stages and installs the package
     (omit `--addr` over USB).
   - `pnpm app:run --addr <host>`, `pnpm app:stop --addr <host>`,
@@ -88,16 +89,17 @@ Do not use this skill for:
   pixel as a round lamp for the docs, and with `--catalog <dir>` also writes the
   raw 72×16 PNGs the Apps Catalog requires. Refresh command:
   `python3 tools/make-screenshots.py --addr <host> --catalog screenshots`.
-- **The catalog requires an offline run, and disconnecting Wi-Fi is not
-  reversible over the API.** The Apps Catalog runs the app with the bar off the
-  internet and it must not crash. This app only ever fetches the compiled-in
-  device address (USB), so it is offline-safe by construction; to prove it,
-  `POST /api/wifi/disconnect`, launch and walk a countdown over USB, then check
-  `/api/wifi/status`. **Reconnect only from the bar's screen (Settings →
-  Network → the saved network):** `POST /api/wifi/connect` needs the SSID and
-  password in the body, the device does not auto-rejoin after an API disconnect,
-  and there is no HTTP reboot endpoint. Do not read, store, or ask for the Wi-Fi
-  password; leave reconnect to the user on-device.
+- **Ask the user before disconnecting the bar's Wi-Fi — it does not recover on
+  its own.** The Apps Catalog requires an offline run (the app must not crash
+  with the bar off the internet). This app only ever fetches the compiled-in
+  device address (USB), so it is offline-safe by construction; the risk is
+  recovery, not the test. `POST /api/wifi/disconnect` puts the bar offline and
+  **the device does not auto-rejoin**: `POST /api/wifi/connect` needs the SSID
+  and password in the body, and there is no HTTP reboot endpoint. So (1) get the
+  user's go-ahead before disconnecting, (2) drive the countdown over USB and
+  check `/api/wifi/status`, and (3) leave reconnect to the user from the bar's
+  screen (Settings → Network → the saved network). Never read, store, or ask for
+  the Wi-Fi password.
 - Flashing a dev firmware onto a bar needs BOTH processors in step: the U5
   (main) and the Si917 (wireless/radio). The intercom handshake exchanges a
   git-hash-derived control string, so a U5-only flash against an older Si917
@@ -154,7 +156,7 @@ Do not use this skill for:
 ## Workflow Checklist
 
 1. `pnpm typecheck`.
-2. `pnpm build` (add `--tgz` when preparing an install).
+2. `pnpm build` (emits the `.tgz` by default; `app:install` builds and stages it itself, so this step is only to check the build).
 3. Install: `pnpm app:install --addr <host>` (omit `--addr` over USB).
 4. Launch: `pnpm app:run --addr <host>`.
 5. Walk the live checklist below for the affected behavior.

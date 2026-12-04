@@ -35,19 +35,27 @@ def warn(msg):
     warnings.append(msg)
 
 
-def git_exists(path, sha):
-    """True when the blob exists at the commit (binary-safe; no content read)."""
+def git_blob(path, sha):
+    """The committed bytes of `path` at `sha`, or None if it does not exist."""
     r = subprocess.run(
-        ["git", "cat-file", "-e", f"{sha}:{path}"],
+        ["git", "show", f"{sha}:{path}"],
         capture_output=True,
     )
-    return r.returncode == 0
+    if r.returncode != 0:
+        return None
+    return r.stdout  # bytes; binary-safe
 
 
 def png_size(data: bytes):
-    if data[:8] != b"\x89PNG\r\n\x1a\n":
+    """(width, height, bit_depth, colour_type) for a valid PNG, else None."""
+    if len(data) < 26 or data[:8] != b"\x89PNG\r\n\x1a\n":
         return None
-    w, h, depth, ctype = struct.unpack(">IIBB", data[16:26])
+    if data[12:16] != b"IHDR":
+        return None
+    try:
+        w, h, depth, ctype = struct.unpack(">IIBB", data[16:26])
+    except struct.error:
+        return None
     return w, h, depth, ctype
 
 
@@ -106,30 +114,38 @@ def check_manifest(path: Path):
 
 
 def _check_shot(p, loc, want):
+    # Paths are relative to the app folder and must not escape it.
+    if p.startswith("/") or ".." in Path(p).parts:
+        err(f"screenshot {p!r} must be relative to the app folder and cannot point outside it")
+        return
     subdir = (loc.get("subdir") or "").strip("/")
     repo_path = f"{subdir}/{p}".lstrip("/") if subdir else p
     sha = loc.get("commit_sha", "")
+    data = None
     if re.fullmatch(r"[0-9a-f]{40}", sha or ""):
-        if not git_exists(repo_path, sha):
+        data = git_blob(repo_path, sha)
+        if data is None:
             err(f"screenshot {p!r} not found at commit {sha[:8]} as {repo_path}")
             return
-    # Dimension checks read the working tree (binary-safe).
-    size = _size_from_worktree(repo_path)
+    else:
+        fp = Path(repo_path)
+        if not fp.exists():
+            err(f"screenshot {p!r} not readable")
+            return
+        data = fp.read_bytes()
+        warn(f"screenshot {p!r} checked against the working tree (no valid commit_sha)")
+
+    size = png_size(data)
     if size is None:
-        err(f"screenshot {p!r} not readable")
+        err(f"screenshot {p!r} is not a valid PNG")
         return
+    if len(data) > 2 * 1024 * 1024:
+        err(f"screenshot {p!r} is {len(data)} bytes, must be <= 2 MB")
     w, h, depth, ctype = size
     if (w, h) != want:
         err(f"screenshot {p!r} is {w}x{h}, must be {want[0]}x{want[1]}")
     if depth != 8:
-        warn(f"screenshot {p!r} bit depth {depth} (8 recommended)")
-
-
-def _size_from_worktree(repo_path):
-    fp = Path(repo_path)
-    if not fp.exists():
-        return None
-    return png_size(fp.read_bytes())
+        warn(f"screenshot {p!r} bit depth {depth} (8 required by the catalog)")
 
 
 def main():

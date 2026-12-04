@@ -9,10 +9,11 @@ way the panel actually looks.
 
     python3 tools/make-screenshots.py --addr <host> [--out docs] [--catalog screenshots]
 
-The app must be installed and running, sitting on its ready screen. The tool
-sets the duration to 25 s through the encoder for the long states and restores
-5 s at the end. Output: the five state images, a state stack, and a countdown
-GIF (one full 5 s run, warning and finish included).
+The app must be installed. The tool quits whatever is running and launches this
+app itself, so it need not be up beforehand. It sets the duration to 25 s
+through the encoder for the long states and restores 5 s at the end. Output: the
+five state images, a state stack, and a countdown GIF (one full run, warning and
+finish included).
 
 With --catalog DIR it also writes the Apps Catalog front-screen shots: the raw,
 colour-corrected framebuffer at exactly 72x16 px (no lamp rendering), which is
@@ -23,6 +24,7 @@ import argparse
 import base64
 import json
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -92,8 +94,15 @@ class Bar:
 
     def launch(self):
         """Quit whatever JS app is up, then start this app, so the frame we
-        capture is ours and not the built-in Weather/Clock the launcher shows."""
-        self.post("/api/apps/quit")
+        capture is ours and not the built-in Weather/Clock the launcher shows.
+
+        A quit with nothing running answers 409; that already is the state we
+        want, so it is ignored rather than propagated.
+        """
+        try:
+            self.post("/api/apps/quit")
+        except urllib.error.HTTPError:
+            pass
         time.sleep(0.3)
         self.post(f"/api/apps/launch?app_id={self.app_id}")
 
@@ -233,9 +242,7 @@ def set_duration(bar, seconds, step=5):
     session left it.
     """
     doc = json.loads(
-        urllib.request.urlopen(
-            f"{bar.base}/api/apps/settings?app_id=net.ralphm.timer", timeout=5
-        ).read()
+        bar.get(f"/api/apps/settings?app_id={bar.app_id}")
     )
     current = int(doc.get("values", {}).get("duration", 5))
     clicks = abs(seconds - current) // step

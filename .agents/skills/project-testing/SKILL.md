@@ -89,6 +89,16 @@ Do not use this skill for:
   pixel as a round lamp for the docs, and with `--catalog <dir>` also writes the
   raw 72×16 PNGs the Apps Catalog requires. Refresh command:
   `python3 tools/make-screenshots.py --addr <host> --catalog screenshots`.
+- **After `launch()`, wait for `our_screen()` before pressing a key, and verify
+  the GIF by content, not its frame count.** A drive that presses `start`
+  immediately after launching lands during the app's load transition and is
+  silently swallowed, so the whole "countdown" is a frozen ready screen that
+  still passes the `ours()` and frame-count guards (every frame is legitimately
+  the app). `capture_countdown` therefore calls `our_screen(bar)` before the
+  start press, and a content guard raises when no captured frame carries the
+  final-seconds red (`red_ink > 8`). When checking a generated GIF, decode its
+  frames and assert it animates and contains red — do not trust a printed frame
+  count, and do not trust `ImageSequence` without a seek-based re-decode.
 - **Ask the user before disconnecting the bar's Wi-Fi — it does not recover on
   its own.** The Apps Catalog requires an offline run (the app must not crash
   with the bar off the internet). This app only ever fetches the compiled-in

@@ -374,9 +374,11 @@ The device is reachable at its USB address by default; over Wi-Fi pass
 - The app runs on-device in the BUSY Bar JavaScript runner; there is no phone or
   server component.
 - The repository is MIT-licensed, with one recorded exception: the two sound
-  files in `src/sounds/` are CC-BY-SA-4.0 (see `ATTRIBUTION.md`, `LICENSES/`,
-  and `LICENSE`). Do not add further third-party assets without recording
-  their license the same way.
+  files in `src/sounds/` are CC-BY-SA-4.0 (see `ATTRIBUTION.md` and `LICENSES/`).
+  `LICENSE` is kept as the unmodified standard MIT text (the Apps Catalog
+  recognises only standard license text; an appended note reads as a modified
+  license). Do not add further third-party assets without recording their
+  license the same way — in `ATTRIBUTION.md` and `LICENSES/`, never in `LICENSE`.
 - App id is the reverse-DNS name `net.ralphm.timer`; the manifest `author`
   field carries the user's real name by explicit request (see SOW-0001).
 - Markdown in this repository is written with long lines: one line per paragraph or list item, with no hard wrapping (editors soft-wrap); code blocks, tables and headings keep their own line structure.

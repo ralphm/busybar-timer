@@ -101,8 +101,9 @@ class Bar:
         """
         try:
             self.post("/api/apps/quit")
-        except urllib.error.HTTPError:
-            pass
+        except urllib.error.HTTPError as exc:
+            if exc.code != 409:            # 409 = nothing running = already the state we want
+                raise
         time.sleep(0.3)
         self.post(f"/api/apps/launch?app_id={self.app_id}")
 
@@ -322,7 +323,8 @@ def capture_countdown(bar, scale):
     """
     bar.launch()
     set_duration(bar, 10)
-    frames = []
+    our_screen(bar)                        # wait for ready so the start press
+    frames = []                            # isn't eaten by the launch transition
     times = []
     skipped = 0
     bar.press("start")
@@ -340,6 +342,10 @@ def capture_countdown(bar, scale):
     # the run never really happened on this app.
     if skipped > len(frames) * 0.2 or len(frames) < 60:
         raise RuntimeError(f"{skipped} of {skipped + len(frames)} frames showed another app; re-run")
+    # The run only really happened if the final-seconds/finish red appeared; a
+    # swallowed start press leaves a static ready screen that passes the checks.
+    if not any(red_ink(f) > 8 for f in frames):
+        raise RuntimeError("no red in the captured run; the countdown never started — re-run")
 
     dt = (times[-1] - times[0]) / (len(frames) - 1)
     step = max(1, round(0.05 / dt))

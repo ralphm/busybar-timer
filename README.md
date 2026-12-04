@@ -34,6 +34,6 @@ The app has a settings screen with four fields: `duration` — the countdown len
 
 ## License
 
-MIT for everything except the two files in `src/sounds/`, which are CC-BY-SA-4.0 (© Flipper FZCO, from the BUSY Bar firmware). See `LICENSE`, `LICENSES/CC-BY-SA-4.0.txt`, and `ATTRIBUTION.md`.
+MIT for everything (see `LICENSE`) except the two files in `src/sounds/`, which are CC-BY-SA-4.0 (© Flipper FZCO, from the BUSY Bar firmware); their attribution and license text are in `ATTRIBUTION.md` and `LICENSES/CC-BY-SA-4.0.txt`.
 
 How the app works — the device model it lives in, the timer's choices, and how the artwork is made — is written down in [DESIGN.md](DESIGN.md).

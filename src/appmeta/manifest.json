@@ -2,7 +2,7 @@
   "format_version": 1,
   "id": "net.ralphm.timer",
   "name": "Timer",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "api_version": "27.14.0",
   "description": "Countdown timer for quizzes and other short timed activities",
   "author": "Ralph Meijer"

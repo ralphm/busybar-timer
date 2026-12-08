@@ -106,14 +106,3 @@ export async function getAppSettings(appId: string): Promise<AppSettingsDocument
   const response = await call(`/apps/settings?app_id=${encodeURIComponent(appId)}`);
   return (await response.json()) as AppSettingsDocument;
 }
-
-export async function setAppSettings(
-  appId: string,
-  settings: AppSettingsDocument,
-): Promise<void> {
-  await call(`/apps/settings?app_id=${encodeURIComponent(appId)}`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(settings),
-  });
-}

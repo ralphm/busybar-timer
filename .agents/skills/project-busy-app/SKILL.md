@@ -118,18 +118,23 @@ Do not use this skill for:
   `lib/setting_provider/setting_provider.c` (migrations_apply,
   setting_provider_load), `lib/setting_provider/types/type_int.c`
   (reset writes default).
-- **App-originated settings writes are denied on current dev firmware.**
-  The runner marks its own fetches with `X-busybar-fetch: js`, and the
-  `js_apps_api_allowlist` allows only `GET apps/settings`
-  (`api_root.c:149`), so a `PUT` from inside the app is rejected with 403
-  (observed on the bar 2026-10-20, firmware r1028 / `a3246bf0`; the write
-  must stay best-effort in app code so the timer keeps running).
-  A workstation `PUT` without the marker header still succeeds — use it
-  to validate the exact document shape the app would write. Upstream:
-  busy-app/busybar-firmware#1104. Evidence:
+- **A running JS app can only READ its own settings — writes are intentionally
+  denied, permanently.** The runner marks its fetches with `X-busybar-fetch: js`,
+  and the `js_apps_api_allowlist` allows only `GET /api/apps/settings`, so a `PUT`
+  from inside the app is refused (observed 403; confirmed **by design** when
+  busy-app/busybar-firmware#1104 "JS apps can no longer write to their own
+  settings" was closed **NOT_PLANNED 2026-12-08**: "a running app can only read
+  its settings… We don't plan to allow other methods"). So there is no reason to
+  keep a best-effort settings `PUT` in app code — this app removed its dead
+  `setAppSettings`/`saveDuration` path in 1.0.1. A workstation `PUT` (no marker
+  header) still succeeds, and the bar's own Settings screen writes the document;
+  the app must treat the `GET` result as the source of truth on launch (its
+  localStorage cache is first-frame-only and is overwritten by that `GET`). To
+  persist the app's OWN state, use the Storage API (sandboxed to `/ext/data`,
+  since firmware 1.4.1) or `localStorage` — not `PUT apps/settings`. Evidence:
   `busy-app/busybar-firmware @ a3246bf035b4`,
-  `applications/services/web_server/http_api/api_root.c`
-  (js_apps_api_allowlist), `applications/services/js_runner/js_fetch_ext_header.h`.
+  `applications/services/web_server/http_api/api_root.c` (js_apps_api_allowlist),
+  `applications/services/js_runner/js_fetch_ext_header.h`.
 
 ### Input
 

@@ -10,6 +10,7 @@ before it fails in review:
 (run from the app repository). Requires PyYAML.
 """
 
+import json
 import re
 import struct
 import subprocess
@@ -17,6 +18,8 @@ import sys
 from pathlib import Path
 
 import yaml
+
+VERSION = re.compile(r"\d+\.\d+\.\d+")
 
 CATEGORIES = {
     "productivity", "clocks", "info-feeds", "social", "dev-monitoring",
@@ -110,7 +113,89 @@ def check_manifest(path: Path):
         _check_shot(p, loc, (160, 80))
     if len(shots) > 1:
         warn(f"{len(shots)} front screenshots; the first is the card cover")
+    check_lockfile(doc, loc)
     return doc
+
+
+def _app_text(loc, relpath):
+    """Bytes of app-folder file `relpath` at the pinned commit, else the working tree."""
+    subdir = (loc.get("subdir") or "").strip("/")
+    repo_path = f"{subdir}/{relpath}".lstrip("/") if subdir else relpath
+    sha = loc.get("commit_sha", "")
+    if re.fullmatch(r"[0-9a-f]{40}", sha or ""):
+        data = git_blob(repo_path, sha)
+        if data is not None:
+            return data, f"commit {sha[:8]}"
+    fp = Path(repo_path)
+    if fp.exists():
+        return fp.read_bytes(), "working tree"
+    return None, repo_path
+
+
+def check_lockfile(doc, loc):
+    """Mirror the catalog build gate: exactly one lock file, pinned pnpm and CLI."""
+    app_dir = (loc.get("subdir") or "").strip("/")
+    base = Path(app_dir) if app_dir else Path(".")
+    lockfiles = [f for f in ("package-lock.json", "pnpm-lock.yaml") if (base / f).exists()
+                 or _app_text(loc, f)[0] is not None]
+    if not lockfiles:
+        err("app folder must contain package-lock.json or pnpm-lock.yaml")
+        return
+    if len(lockfiles) > 1:
+        err(f"app folder must have exactly one lock file, found {lockfiles}")
+        return
+    if lockfiles[0] == "package-lock.json":
+        data, where = _app_text(loc, "package-lock.json")
+        if data is None:
+            err("package-lock.json not found")
+            return
+        try:
+            lock = json.loads(data)
+        except Exception as exc:
+            err(f"package-lock.json is not valid JSON: {exc}")
+            return
+        cli = (lock.get("packages") or {}).get("node_modules/@busy-app/cli")
+        ver = cli.get("version") if isinstance(cli, dict) else None
+        if not isinstance(ver, str) or not VERSION.fullmatch(ver):
+            err("package-lock.json must pin @busy-app/cli")
+        return
+    # pnpm path
+    data, _ = _app_text(loc, "package.json")
+    if data is None:
+        err("package.json not found")
+        return
+    try:
+        package = json.loads(data)
+    except Exception as exc:
+        err(f"package.json is not valid JSON: {exc}")
+        return
+    manager = package.get("packageManager")
+    if (not isinstance(manager, str) or not manager.startswith("pnpm@")
+            or not VERSION.fullmatch(manager[5:])):
+        err("package.json must pin the pnpm version via packageManager (pnpm@x.y.z)")
+    data, where = _app_text(loc, "pnpm-lock.yaml")
+    if data is None:
+        err("pnpm-lock.yaml not found")
+        return
+    try:
+        lock = yaml.safe_load(data)         # catalog does a single-document load
+    except Exception as exc:
+        err(f"pnpm-lock.yaml is not a single valid YAML document ({type(exc).__name__}: {exc})")
+        return
+    if not isinstance(lock, dict):
+        err("pnpm-lock.yaml did not parse to a mapping")
+        return
+    importer = (lock.get("importers") or {}).get(".") or {}
+    versions = []
+    for section in ("dependencies", "devDependencies"):
+        dep = (importer.get(section) or {}).get("@busy-app/cli")
+        if isinstance(dep, dict) and isinstance(dep.get("version"), str):
+            versions.append(dep["version"].split("(", 1)[0])
+    if len(versions) != 1 or not VERSION.fullmatch(versions[0]):
+        err(f"pnpm-lock.yaml must pin exactly one @busy-app/cli version (found {versions}) in "
+            f"importers['.'].devDependencies — read from {where}")
+    else:
+        print(f"ok   lockfile: {manager}, @busy-app/cli {versions[0]} (from {where})")
 
 
 def _check_shot(p, loc, want):

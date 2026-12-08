@@ -30,7 +30,7 @@ Once installed, launch it from the bar's apps menu. To remove it again, run `pnp
 
 ## Settings
 
-The app has a settings screen with four fields: `duration` — the countdown length, 5 seconds to 59:55 in 5-second steps —, `warning_seconds` and `critical_seconds` — the last seconds of a long countdown, shown in amber and then red when the session started beyond those marks, also in 5-second steps and each off at 0 —, and `sound`, which turns the ticking and finish cues off and on again. The encoder changes the duration from the app's start screen as well. All are stored on the device, so they survive a restart.
+The app has a settings screen with four fields: `duration` — the countdown length, 5 seconds to 59:55 in 5-second steps —, `warning_seconds` and `critical_seconds` — the last seconds of a long countdown, shown in amber and then red when the session started beyond those marks, also in 5-second steps and each off at 0 —, and `sound`, which turns the ticking and finish cues off and on again. These values are stored on the device and survive a restart. The encoder on the start screen nudges the duration for the current session; a running JS app can only read its own settings, so that on-the-fly change is not written back and the next launch returns to the duration set on the Settings screen.
 
 ## License
 

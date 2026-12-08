@@ -1,4 +1,4 @@
-import { audioPlay, displayDelete, displayDraw, getAppSettings, setAppSettings } from "@shared/device";
+import { audioPlay, displayDelete, displayDraw, getAppSettings } from "@shared/device";
 import manifest from "./appmeta/manifest.json";
 import { elements, ledColor, type View } from "./frame.ts";
 import {
@@ -41,20 +41,10 @@ const FLIP_FRAMES = 8;
 const TIP_MS = 80;
 const TIP_FRAMES = 3;
 
-/** Quiet time after the last encoder click before the duration is stored. */
-const SAVE_DEBOUNCE_MS = 400;
-
 /** The countdown cues, shipped with the app and unpacked into its sounds/ directory. */
 const TICK_SOUND = "sounds/countdown_tick.snd";
 const FINISH_SOUND = "sounds/countdown_finish.snd";
 
-/** Stays 1: JS app settings have no migration hooks, so a version bump makes
- * the device reset the stored document to defaults — additive fields must
- * keep the version and lean on the device filling missing ones from schema
- * defaults. Evidence: busy-app/busybar-firmware @ a3246bf035b4,
- * lib/js_app/js_app_settings_storage.c (setting_provider_alloc(.., NULL, 0)),
- * lib/setting_provider/setting_provider.c (migrations_apply, internal_load). */
-const SETTINGS_VERSION = 1;
 /** Local mirrors of the settings, so the first frame and first cue are right. */
 const CACHE_DURATION = "duration";
 const CACHE_WARNING = "warningSeconds";
@@ -104,8 +94,6 @@ let unbind: BusyUnbind | undefined;
 let lastEncoderMs = 0;
 /** Consecutive quick clicks; the long step needs a real burst. */
 let fastStreak = 0;
-let saveTimer: ReturnType<typeof setTimeout> | undefined;
-let pendingSave: number | undefined;
 /** Pending countdown cues, each armed against the countdown's own end time. */
 const cues: ReturnType<typeof setTimeout>[] = [];
 
@@ -352,48 +340,6 @@ async function loadSettings(): Promise<void> {
 }
 
 /**
- * Stores the duration. The device replaces the whole document, so it is read
- * back first: a change made elsewhere — the API, or another tool — while the
- * app was running must not be overwritten with the copy read at launch. That
- * copy stays the fallback, so a failed read still stores the duration.
- * Best effort: a failed write must not break the timer.
- */
-async function saveDuration(seconds: number): Promise<void> {
-  let values: Record<string, unknown>;
-  try {
-    const document = await getAppSettings(APP);
-    values = { ...((document.values as Record<string, unknown> | undefined) ?? {}) };
-  } catch (err) {
-    report(err);
-    values = { ...storedValues };
-  }
-  values["duration"] = seconds;
-  storedValues = values;
-
-  await setAppSettings(APP, { version: SETTINGS_VERSION, values });
-}
-
-/** Stores the duration once the encoder has been still for a moment. */
-function scheduleSave(seconds: number): void {
-  pendingSave = seconds;
-  if (saveTimer !== undefined) clearTimeout(saveTimer);
-  saveTimer = setTimeout(flushSave, SAVE_DEBOUNCE_MS);
-}
-
-/** Writes a pending duration now, so leaving the app does not lose the last click. */
-function flushSave(): void {
-  if (saveTimer !== undefined) {
-    clearTimeout(saveTimer);
-    saveTimer = undefined;
-  }
-  if (pendingSave === undefined) return;
-
-  cacheSet(CACHE_DURATION, String(pendingSave));
-  void saveDuration(pendingSave).catch(report);
-  pendingSave = undefined;
-}
-
-/**
  * Schedules every cue of the countdown against its end time.
  *
  * Each cue belongs to an absolute moment: the ticks one, two and three seconds
@@ -482,7 +428,6 @@ function quit(): void {
   if (stopped) return;
   stopped = true;
   disarmCues();
-  flushSave();
   if (loop !== undefined) clearInterval(loop);
   // Not detached from inside the handler itself: with nothing else left the
   // unbind stops the app on the spot, while this handler is still running.
@@ -529,7 +474,6 @@ function onEncoder(delta: number): void {
 
   durationMs = next * 1000;
   remainingMs = durationMs;
-  scheduleSave(next);
   redraw();
 }
 

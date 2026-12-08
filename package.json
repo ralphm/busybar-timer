@@ -2,7 +2,7 @@
   "name": "busybar-timer",
   "private": true,
   "version": "1.0.1",
-  "packageManager": "pnpm@12.26.0",
+  "packageManager": "pnpm@10.34.9",
   "description": "Countdown timer for quizzes and other short timed activities",
   "author": "Ralph Meijer",
   "license": "MIT",
